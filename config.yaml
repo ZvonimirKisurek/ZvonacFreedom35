@@ -1,0 +1,152 @@
+# job-radar configuration. No secrets here: those go in .env.
+
+profile:
+  name: "Zvonimir Kišurek"
+  location: "Croatia (EU)"
+  work_rights: "EU"
+  preferences:
+    remote: "EU/EEA preferred"
+    hybrid: "EU acceptable (e.g. Cracow, Madrid, Berlin, Amsterdam)"
+    relocation: "case-by-case"
+  languages:
+    croatian: "native"
+    english: "C2"
+    german: "listening C1, reading/writing B2, spoken B1"
+    spanish: "reading/writing B1, spoken A2"
+  experience:
+    - "Senior Project Manager, Google for Startups (Berlin/remote), current role"
+    - "Founder/CEO, Verdia (Lipa behavioral-AI fintech app): 5,000+ downloads, 22% free-to-paid conversion, 82% D7 retention, Stripe/Mollie/Paddle integrations, Firebase to Supabase/PostgreSQL migration with zero downtime, EU GDPR hosting, encrypted financial records, Python data pipelines"
+    - "Co-founder & CIO, Daaidream: Tales of Mello EdTech app, 100,000+ downloads, Kotlin Multiplatform, SwiftUI, Jetpack Compose, CI/CD with GitHub Actions/Jenkins, XCTest/Espresso, mentored engineers, introduced Cursor/Claude Code"
+    - "Software developer, Croatia Osiguranje: Java/Kotlin, Spring, PL/SQL, Android MVVM, Laqo and Spektar platforms"
+    - "CEO & Founder, Zone Production: led 6 mobile devs, client apps (KRAŠ, Elektromodul) with device-connected features; estimation, architecture, client communication, release management"
+  education: "Master's in Project Management and IT; thesis on AI in modern organizations"
+  skills: [SQL, Java, Kotlin, "C#", Swift, PHP, Python, Agile, Scrum, JIRA, risk management, stakeholder management, resource allocation, data analysis, CI/CD, APIs, Supabase, PostgreSQL, Firebase, AI tooling]
+
+min_salary_eur: 65000      # what you want; affects comp_fit
+salary_floor_eur: 50000    # jobs whose stated salary tops out below this are capped
+
+target_roles:
+  - "Technical Program Manager"
+  - "Senior Technical Project Manager"
+  - "Technical Product Owner"
+  - "Implementation Manager"
+  - "Implementation Consultant"
+  - "AI Program Manager"
+  - "Engineering Manager"
+  - "Chief of Staff - Technology"
+  - "Solutions Lead"
+  - "Forward Deployed Lead"
+  - "Delivery Lead"
+
+location_preferences:
+  timezone: "Europe/Zagreb"
+  preferred_hybrid_cities: [Cracow, Krakow, "Kraków", Madrid, Berlin, Amsterdam, Zagreb]
+
+thresholds:
+  alert_score: 80
+  digest_score: 60
+
+# Score ceilings. They are enforced in code after the LLM answers, so the model cannot ignore them.
+caps:
+  us_only: 20              # hard blocker, verdict is always "no"
+  industry: 35
+  onsite_outside_eu: 40
+  junior_or_low_pay: 40
+  payroll: 50
+  german_fluency: 55
+  top_consulting: 65
+
+# Regular expressions, case-insensitive.
+negative_keywords:
+  # Caps the score when found in the title, or at least twice in the description.
+  industry:
+    - '\bconstruction\b'
+    - '\bfacilit(y|ies) management\b'
+    - '\bHVAC\b'
+    - '\b(electrical|mechanical) engineer(ing)?\b'
+    - '\bSCADA\b'
+    - '\b(rail|railway) (hardware|signalling|signaling|systems|infrastructure)\b'
+    - '\bmanufacturing (hardware|engineer\w*|plants?|equipment|execution)\b'
+    - '\bhospitality ERP\b'
+    - '\bRTSM\b'
+  us_clearance:
+    - '\bTS/SCI\b'
+    - '\b(top[- ])?secret clearance\b'
+    - '\bsecurity clearance\b'
+  # Title only
+  junior_title:
+    - '\b(junior|jr\.?|intern|internship|trainee|working student|werkstudent|praktikum|entry[- ]level|graduate)\b'
+    - '\bassociate\b(?!\s+(director|partner|vp|vice))'
+  payroll:
+    - '\bpayroll\b'
+  top_consulting:
+    - '\b(MBB|McKinsey|Bain|BCG)\b'
+    - '\b(top|tier)[- ](tier|1|one) (management )?consult\w+'
+    - '\bprivate equity (background|experience)\b'
+
+# ats: greenhouse | lever | lever-eu | ashby | unknown (skipped)
+# slug: the last part of the job board address, e.g. jobs.ashbyhq.com/<slug>
+# This starter list was checked on 2026-12-23. Add or remove freely.
+companies:
+  - {name: "Adyen", ats: greenhouse, slug: "adyen"}
+  - {name: "Celonis", ats: greenhouse, slug: "celonis"}
+  - {name: "Contentful", ats: greenhouse, slug: "contentful"}
+  - {name: "Elastic", ats: greenhouse, slug: "elastic"}
+  - {name: "GitLab", ats: greenhouse, slug: "gitlab"}
+  - {name: "N26", ats: greenhouse, slug: "n26"}
+  - {name: "SumUp", ats: greenhouse, slug: "sumup"}
+  - {name: "Trade Republic", ats: greenhouse, slug: "traderepublicbank"}
+  - {name: "Pigment", ats: lever, slug: "pigment"}
+  - {name: "Ashby", ats: ashby, slug: "ashby"}
+  - {name: "DeepL", ats: ashby, slug: "deepl"}
+  - {name: "ElevenLabs", ats: ashby, slug: "elevenlabs"}
+  - {name: "Mollie", ats: ashby, slug: "mollie"}
+  - {name: "n8n", ats: ashby, slug: "n8n"}
+  - {name: "Paddle", ats: ashby, slug: "paddle"}
+  - {name: "Pleo", ats: ashby, slug: "pleo"}
+  - {name: "Supabase", ats: ashby, slug: "supabase"}
+  - {name: "Peratera", ats: unknown}
+
+imap:
+  enabled: true            # does nothing until IMAP_USER and IMAP_PASSWORD are in .env
+  host: "imap.gmail.com"
+  port: 993
+  folder: "INBOX"
+  lookback_days: 7
+  senders:
+    - "jobalerts-noreply@linkedin.com"
+    - "jobs-noreply@linkedin.com"
+    - "jobs-listings@linkedin.com"
+  subject_contains: []     # empty means any subject
+
+telegram:
+  enabled: true            # does nothing until the token and chat id are in .env
+  max_alerts_per_run: 10
+
+llm:
+  backend: "auto"          # auto = Anthropic if ANTHROPIC_API_KEY is set, else Ollama. Or force: ollama, anthropic, heuristic
+  ollama_model: "llama3.1:8b"
+  ollama_num_ctx: 8192
+  anthropic_model: "claude-sonnet-5-6"   # claude-haiku-5-5 is about 20x cheaper
+  anthropic_effort: "low"
+  timeout_seconds: 180
+  max_concurrency: 2       # hard limit is 2
+  max_jobs_per_run: 40     # the rest wait for the next run
+  # Jobs with a lower title match (0-100) skip the LLM and keep the local score. So do jobs capped at 40 or less.
+  prefilter_role_fit: 40
+  max_description_chars: 16000
+  scoring_prompt_file: null   # path to your own prompt; default is src/jobradar/prompts/scoring.txt
+
+http:
+  min_interval_seconds: 2.0   # per host
+  max_attempts: 4
+  api_cache_minutes: 20
+  page_cache_hours: 168
+  respect_robots: true
+
+schedule:
+  run_every_minutes: 30
+  digest_time: "08:00"
+
+# Rough rates, used only to compare stated salaries with your minimum.
+eur_rates: {EUR: 1.0, USD: 0.86, GBP: 1.15, CHF: 1.07, PLN: 0.235}
