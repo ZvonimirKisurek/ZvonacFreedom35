@@ -37,5 +37,5 @@ def test_read_cv_rejects_empty_and_unknown_files(tmp_path):
     for name in ("a.txt", "a.docx"):
         with pytest.raises(ValueError):
             read_cv(tmp_path / name)
-    (tmp_path / "cv.md").write_text(CV)
-    assert "Lipa" in read_cv(tmp_path / "cv.md")
+    (tmp_path / "cv.md").write_text(CV + " \ufb01ntech", encoding="utf-8")
+    assert read_cv(tmp_path / "cv.md").endswith("fintech")

@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -60,6 +61,7 @@ def read_cv(path: Path) -> str:
         text = path.read_text(encoding="utf-8")
     else:
         raise ValueError("Give the CV as .pdf, .txt or .md")
+    text = unicodedata.normalize("NFKC", text)  # PDFs often store "fi" and "ff" as one character
     if len(text.split()) < 50:
         raise ValueError("Almost no text in this file. A scanned PDF must be converted to text first.")
     return text
