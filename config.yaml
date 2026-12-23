@@ -72,7 +72,8 @@ thresholds:
   digest_score: 60
 
 # Score ceilings. The LLM sees them, and the code enforces them after it answers.
-# `rule` names the check in rules.py. An entry without a rule is only a hint for the LLM.
+# `rule` names the check in rules.py. Without it, the check is recognized from the text of `match`, and an
+# entry that fits no check is only a hint for the LLM.
 blockers:
   hard_cap: 20             # verdict is always "no"
   hard:

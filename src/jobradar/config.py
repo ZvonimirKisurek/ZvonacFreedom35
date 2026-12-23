@@ -1,12 +1,13 @@
 """Settings: config.yaml for preferences, .env for secrets and feature flags."""
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SECRET_NAMES = ("TELEGRAM_BOT_TOKEN", "IMAP_PASSWORD", "SMTP_PASSWORD", "ANTHROPIC_API_KEY")
 
@@ -25,11 +26,24 @@ Rule = Literal[
 ]
 
 
+RULE_HINTS: dict[Rule, str] = {
+    "german_fluency": r"german", "industry": r"construction|hvac|scada", "outside_eu": r"outside (the )?eu",
+    "frequent_onsite": r"on-?site", "payroll": r"payroll", "top_consulting": r"consulting|mbb", "junior": r"junior",
+}  # fmt: skip
+
+
 class SoftBlocker(Strict):
     match: str
     cap: int = Field(ge=0, le=100)
     label: str
     rule: Rule | None = None
+
+    @model_validator(mode="after")
+    def infer_rule(self):
+        """Entries written without `rule` still get enforced when their text names a known check."""
+        if self.rule is None:
+            self.rule = next((r for r, hint in RULE_HINTS.items() if re.search(hint, self.match, re.I)), None)
+        return self
 
 
 class Blockers(Strict):
