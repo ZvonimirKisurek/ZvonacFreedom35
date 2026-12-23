@@ -25,9 +25,11 @@ Everything in `.env` is optional. Fill in what you want to use.
 | **Telegram** | Create a bot with [@BotFather](https://t.me/BotFather), set `TELEGRAM_BOT_TOKEN`, send your bot a message, run `jobradar telegram-chat-id`, set `TELEGRAM_CHAT_ID` |
 | **LinkedIn emails** | Create job alerts on LinkedIn with email delivery. Set `IMAP_USER` and `IMAP_PASSWORD`. Gmail needs an [app password](https://myaccount.google.com/apppasswords) |
 | **Email fallback** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TO`. Used when Telegram is off or fails |
+| **Your CV** | `jobradar profile your-cv.pdf` reads it once with the LLM and saves the facts in `profile.json` (gitignored). Check the file, you can edit it |
 | **Anthropic** | `ANTHROPIC_API_KEY`. Paid per use. Job texts and your profile are then sent to Anthropic |
 
-Edit your profile, target roles, score caps and companies in `config.yaml`.
+Edit your languages, preferences, target roles, score caps and companies in `config.yaml`. After a change, run
+`jobradar rescore --all`.
 
 ## Daily use
 
@@ -42,7 +44,7 @@ jobradar add <url>
 jobradar rescore                      # score again what the LLM missed. --all after a profile change
 ```
 
-For better drafts put your CV in `cv.md` (gitignored). Without it, the profile in `config.yaml` is used.
+Drafts use `cv.md` if you add one (gitignored), otherwise `profile.json`, otherwise the profile in `config.yaml`.
 
 The first run finds many jobs at once. Each run sends at most 40 to the LLM (`llm.max_jobs_per_run`), best titles first, and
 the rest wait for the next run.
@@ -97,13 +99,19 @@ Problems are in `logs/jobradar.log`, and per source in the `runs` table of `data
 
 ## How scoring works
 
-1. Jobs whose title is far from your target roles, or that hit a cap of 40 or less, get a local score and skip the LLM.
+1. Jobs whose title is far from your target roles, or that hit a cap below your digest score, get a local score and skip the LLM.
 2. The rest go to the LLM, two at a time. The answer must be valid JSON in the expected shape. A bad answer is retried once,
    then the local scorer takes over.
-3. The caps in `config.yaml` (German fluency, US only, excluded industries, low pay and so on) are applied in code after that,
+3. The caps under `blockers` in `config.yaml` (German fluency, US only, frequent on-site and so on) are applied in code after that,
    so the model cannot talk its way past them.
 
-The prompt is in `src/jobradar/prompts/scoring.txt`. To use your own, set `llm.scoring_prompt_file`.
+**Office days:** remote is best, and up to about 2 office days a month is fine (`max_office_days_per_month`). Weekly presence is
+capped at 55 in the EU and is a hard blocker outside it. When a posting does not say how often, the local scorer answers
+"maybe" with 69 at most, and the job shows up in the digest with that note.
+
+**Salary** never affects the score.
+
+The prompt is in `src/jobradar/prompts/scoring.txt`. Roles, preferences and caps are filled in from `config.yaml`. To use your own, set `llm.scoring_prompt_file`.
 
 A job is stored once per address, and once per company, title and location. A changed description is scored again but never
 alerts twice. A role listed once per country gives one alert.

@@ -20,14 +20,40 @@ class Thresholds(Strict):
     digest_score: int = 60
 
 
-class Caps(Strict):
-    us_only: int = 20
-    industry: int = 35
-    onsite_outside_eu: int = 40
-    junior_or_low_pay: int = 40
-    payroll: int = 50
-    german_fluency: int = 55
-    top_consulting: int = 65
+Rule = Literal[
+    "german_fluency", "industry", "frequent_onsite", "outside_eu", "payroll", "top_consulting", "junior"
+]
+
+
+class SoftBlocker(Strict):
+    match: str
+    cap: int = Field(ge=0, le=100)
+    label: str
+    rule: Rule | None = None
+
+
+class Blockers(Strict):
+    hard_cap: int = 20
+    hard: list[str] = []
+    soft: list[SoftBlocker] = []
+
+    def rule(self, name: Rule) -> SoftBlocker | None:
+        return next((b for b in self.soft if b.rule == name), None)
+
+
+class TargetRoles(Strict):
+    primary: list[str]
+    secondary: list[str] = []
+
+
+class WorkModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    max_office_days_per_month: int = 2
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    work_model: WorkModel = WorkModel()
 
 
 class NegativeKeywords(Strict):
@@ -93,12 +119,11 @@ class Schedule(Strict):
 
 class Config(Strict):
     profile: dict[str, Any]
-    target_roles: list[str]
-    min_salary_eur: int = 65000
-    salary_floor_eur: int = 50000
+    preferences: Preferences = Preferences()
+    target_roles: TargetRoles
     location_preferences: LocationPreferences = LocationPreferences()
     thresholds: Thresholds = Thresholds()
-    caps: Caps = Caps()
+    blockers: Blockers = Blockers()
     negative_keywords: NegativeKeywords = NegativeKeywords()
     companies: list[Company] = []
     imap: Imap = Imap()
@@ -106,7 +131,6 @@ class Config(Strict):
     llm: Llm = Llm()
     http: Http = Http()
     schedule: Schedule = Schedule()
-    eur_rates: dict[str, float] = {"EUR": 1.0}
 
 
 class Settings:

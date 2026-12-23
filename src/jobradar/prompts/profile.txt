@@ -1,0 +1,20 @@
+Extract a structured candidate profile from the CV in the user message. Return strict JSON only.
+
+{
+  "name": "",
+  "location": "",
+  "work_rights": "",
+  "summary": "",
+  "experience": [{"company": "", "role": "", "dates": "", "highlights": ["..."]}],
+  "skills": {
+    "languages_programming": [], "frameworks": [], "cloud_data": [], "devops_qa": [], "pm_methods": [], "ai_tools": []
+  },
+  "languages": [{"language": "", "level": ""}],
+  "education": [{"degree": "", "institution": "", "dates": "", "thesis": ""}],
+  "metrics": ["quantified achievements only, e.g. 100k+ downloads, 22% conversion"]
+}
+
+Rules:
+- Only include facts present in the CV. Leave a field empty when the CV does not say.
+- Keep highlights short and quantified where possible. Copy numbers exactly as written in the CV.
+- Do not invent titles, dates, or metrics.

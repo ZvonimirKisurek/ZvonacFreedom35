@@ -5,11 +5,11 @@ import pytest
 
 from jobradar.heuristic import role_fit
 from jobradar.llm import AnthropicLLM, LLMUnavailable, OllamaLLM, Scorer, draft_letter, parse_score
-from jobradar.rules import find_caps, region, requires_german, salary_eur
+from jobradar.rules import find_caps, office_days_per_month, region, requires_german
 
 GOOD = {
     "overall_score": 91, "verdict": "strong_yes", "role_fit": 95, "domain_fit": 90, "tech_fit": 85, "seniority_fit": 90,
-    "location_fit": 100, "language_fit": 100, "comp_fit": 80, "blockers": [], "highlights": ["Fintech", "Remote EU"],
+    "location_fit": 100, "language_fit": 100, "work_model_fit": 80, "blockers": [], "highlights": ["Fintech", "Remote EU"],
     "suggested_angle": "Lead with Lipa.", "tailored_summary": ["a", "b", "c"], "apply_url": "https://evil.example/phish",
 }  # fmt: skip
 
@@ -132,8 +132,10 @@ def test_draft_is_rewritten_when_too_long(settings, make_job):
 
 @pytest.mark.parametrize("title, low, high", [
     ("Senior Technical Program Manager", 90, 100), ("Technical Project Manager (m/w/d)", 90, 100), ("TPM, Payments", 90, 100),
-    ("Implementation Consultant", 90, 100), ("Forward Deployed Engineer", 40, 100), ("Engineering Manager, Mobile", 90, 100),
-    ("Chief of Staff", 0, 60), ("Backend Engineer", 0, 25),
+    ("Implementation Manager", 80, 90), ("Forward Deployed Engineer", 40, 100), ("Engineering Manager, Mobile", 80, 90),
+    ("Senior Product Manager, Developer Experience", 100, 100), ("Product Owner (m/w/d)", 100, 100), ("Head of PMO", 100, 100),
+    ("Program Management Lead", 100, 100), ("IT Portfolio Manager", 100, 100), ("Product Marketing Manager", 0, 25),
+    ("Investment Portfolio Manager", 0, 25), ("Product Designer", 0, 25), ("Chief of Staff", 40, 60), ("Backend Engineer", 0, 25),
     ("Senior Software Engineer (Go), Secrets Manager", 0, 25), ("Senior AI Engineer", 0, 25), ("Solutions Engineer", 0, 60), ("Accountant", 0, 0), ("Office Manager", 0, 0),
     ("Account Manager", 0, 0), ("Sales Development Representative", 0, 0),
 ])  # fmt: skip
@@ -160,16 +162,18 @@ def caps(settings, job):
 
 @pytest.mark.parametrize("changes, limit", [
     (dict(location="United States", remote="remote"), 20),
-    (dict(location="New York, NY", remote="onsite"), 40),
+    (dict(location="New York, NY", remote="onsite"), 20),
+    (dict(location="New York, NY", remote="unknown", description="Lead programs."), 40),
+    (dict(location="Berlin, Germany", remote="onsite"), 55),
+    (dict(location="Berlin, Germany", remote="hybrid", description="Hybrid: 3 days per week in the office."), 55),
     (dict(location="London, UK", remote="hybrid"), 40),
     (dict(location="Remote - Canada", remote="remote"), 40),
     (dict(location="Remote", description="You must reside in the United States."), 20),
     (dict(description="An active security clearance is needed."), 20),
     (dict(title="Construction Project Manager"), 35),
     (dict(description="HVAC systems. You know HVAC design."), 35),
-    (dict(title="Junior Project Manager"), 40),
-    (dict(title="Associate Product Owner"), 40),
-    (dict(description="Salary: €35,000 - €42,000 per year"), 40),
+    (dict(title="Junior Project Manager"), 45),
+    (dict(title="Associate Product Owner"), 45),
     (dict(title="Payroll Implementation Manager"), 50),
     (dict(description="5+ years of payroll implementation experience required."), 50),
     (dict(description="Verhandlungssicheres Deutsch und gutes Englisch"), 55),
@@ -180,7 +184,8 @@ def test_caps_apply(settings, make_job, changes, limit):
 
 
 @pytest.mark.parametrize("changes", [
-    {}, dict(location="Berlin, Germany", remote="onsite"), dict(location="San Francisco, CA; Dublin, Ireland", remote="hybrid"),
+    {}, dict(location="Berlin, Germany", remote="hybrid", description="We meet in our Berlin office twice a month."),
+    dict(description="Salary: €25,000 - €30,000 per year"), dict(location="San Francisco, CA; Dublin, Ireland", remote="hybrid"),
     dict(description="No security clearance required."), dict(title="Associate Director, Program Management"),
     dict(description="Our clients include one construction firm."), dict(description="Fluent German is a plus."),
     dict(description="Fluent in English, German B1 is enough."), dict(description="Fluent English or German."),
@@ -192,17 +197,24 @@ def test_caps_do_not_misfire(settings, make_job, changes):
     assert caps(settings, make_job(**changes)) == set()
 
 
-def test_operator_friendly_role_is_not_capped(settings, make_job):
-    assert not caps(settings, make_job(description="MBB background, though operators are welcome."))
-
-
 @pytest.mark.parametrize("text, expected", [
-    ("€75,000 - €95,000 per year", 95000), ("Gehalt: 60.000 – 70.000 EUR brutto", 70000), ("Salary €80k-€100k", 100000),
-    ("Salary: 3.000 € per month", 36000), ("$81K - $87K", 74820), ("We raised $50 million", None), ("no pay info", None),
-    ("Salary plus $10,000 per year learning budget", None),
+    ("Hybrid, 2-3 days a week in the office", 8), ("Two days per week on-site in Berlin", 8), ("You are in the office twice a month.", 2),
+    ("We are an office-first company", 20), ("50% in office", 10), ("Office attendance is optional, some come 2 days a week", None),
+    ("Our Berlin office has great coffee.", None), ("We ship features every week", None), ("3 Tage pro Woche im Büro", 12),
 ])  # fmt: skip
-def test_salary(settings, text, expected):
-    assert salary_eur(text, settings.config.eur_rates) == expected
+def test_office_days(text, expected):
+    assert office_days_per_month(text) == expected
+
+
+def test_unclear_office_presence_is_a_maybe(settings, make_job):
+    score = Scorer(settings, None).local(make_job(location="Berlin, Germany", remote="hybrid", description="Lead programs for our fintech payments APIs. " * 12))
+    assert score.verdict == "maybe" and any("Office frequency" in b for b in score.blockers)
+
+
+def test_prompt_comes_from_the_config(settings):
+    prompt = Scorer(settings, None).system
+    assert "{{" not in prompt and "work_model_fit" in prompt and "comp_fit" not in prompt
+    assert "Portfolio Manager" in prompt and 'cap 55, blocker "Frequent on-site"' in prompt
 
 
 def test_region_and_german():

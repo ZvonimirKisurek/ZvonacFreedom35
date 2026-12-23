@@ -3,20 +3,22 @@
 import json
 import logging
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 import httpx
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .config import Config, Settings
 from .heuristic import heuristic_score
 from .models import Job, Score
+from .profile import CvProfile, load_profile
 from .rules import apply_caps
 
 log = logging.getLogger(__name__)
 PROMPTS = Path(__file__).parent / "prompts"
 Message = dict[str, str]
+T = TypeVar("T", bound=BaseModel)
 
 
 class LLMUnavailable(Exception):
@@ -30,7 +32,7 @@ class LLMBadOutput(Exception):
 class LLM(Protocol):
     name: str
 
-    def chat(self, system: str, messages: list[Message], schema: type[Score] | None = None) -> str: ...
+    def chat(self, system: str, messages: list[Message], schema: type[BaseModel] | None = None) -> str: ...
 
 
 class OllamaLLM:
@@ -42,7 +44,7 @@ class OllamaLLM:
             base_url=url, timeout=httpx.Timeout(self.config.timeout_seconds, connect=5), transport=transport
         )
 
-    def chat(self, system: str, messages: list[Message], schema: type[Score] | None = None) -> str:
+    def chat(self, system: str, messages: list[Message], schema: type[BaseModel] | None = None) -> str:
         body = {
             "model": self.config.ollama_model,
             "messages": [{"role": "system", "content": system}, *messages],
@@ -81,7 +83,7 @@ class AnthropicLLM:
         self.config = config.llm
         self.client = client or anthropic.Anthropic(timeout=self.config.timeout_seconds)
 
-    def chat(self, system: str, messages: list[Message], schema: type[Score] | None = None) -> str:
+    def chat(self, system: str, messages: list[Message], schema: type[BaseModel] | None = None) -> str:
         output_config: dict = {"effort": self.config.anthropic_effort}
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": self.sdk.transform_schema(schema)}
@@ -121,18 +123,46 @@ def make_llm(settings: Settings) -> LLM | None:
         return None
 
 
-def parse_score(text: str) -> Score:
+def parse_json(text: str, model: type[T]) -> T:
     """Accept one JSON object, with or without a code fence or chatter around it. Raises ValueError."""
     start = text.find("{")
     if start < 0:
         raise ValueError("no JSON object in the answer")
     data, _ = json.JSONDecoder().raw_decode(text[start:])
-    return Score.model_validate(data)
+    return model.model_validate(data)
 
 
-def profile_text(config: Config) -> str:
-    profile = config.profile | {"min_salary_eur": config.min_salary_eur}
-    return yaml.safe_dump(profile, allow_unicode=True, sort_keys=False, width=1000).strip()
+def parse_score(text: str) -> Score:
+    return parse_json(text, Score)
+
+
+def to_yaml(data) -> str:
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000).strip()
+
+
+def profile_text(settings: Settings) -> str:
+    """config.yaml, with experience, skills and education from the CV once it has been read."""
+    return to_yaml(settings.config.profile | load_profile(settings.home))
+
+
+def scoring_prompt(settings: Settings) -> str:
+    config = settings.config
+    custom = config.llm.scoring_prompt_file
+    path = settings.home / custom if custom else PROMPTS / "scoring.txt"
+    values = {
+        "NAME": str(config.profile.get("name", "the candidate")),
+        "PROFILE": profile_text(settings),
+        "TARGET_ROLES": f"Primary: {', '.join(config.target_roles.primary)}\n"
+        f"Secondary (still good): {', '.join(config.target_roles.secondary) or 'none'}",
+        "PREFERENCES": to_yaml(config.preferences.model_dump()),
+        "HARD_CAP": str(config.blockers.hard_cap),
+        "HARD_BLOCKERS": "\n".join(f"- {b}" for b in config.blockers.hard),
+        "SOFT_BLOCKERS": "\n".join(f'- {b.match} -> cap {b.cap}, blocker "{b.label}"' for b in config.blockers.soft),
+    }
+    text = path.read_text(encoding="utf-8")
+    for name, value in values.items():
+        text = text.replace("{{" + name + "}}", value)
+    return text
 
 
 def job_text(job: Job, limit: int) -> str:
@@ -151,14 +181,7 @@ class Scorer:
 
     def __init__(self, settings: Settings, llm: LLM | None):
         self.settings, self.config, self.llm = settings, settings.config, llm
-        custom = self.config.llm.scoring_prompt_file
-        path = settings.home / custom if custom else PROMPTS / "scoring.txt"
-        self.system = (
-            path.read_text(encoding="utf-8")
-            .replace("{{NAME}}", str(self.config.profile.get("name", "the candidate")))
-            .replace("{{PROFILE}}", profile_text(self.config))
-            .replace("{{TARGET_ROLES}}", ", ".join(self.config.target_roles))
-        )
+        self.system = scoring_prompt(settings)
 
     def local(self, job: Job) -> Score:
         return apply_caps(heuristic_score(job, self.config), job, self.config)
@@ -193,9 +216,21 @@ class Scorer:
         return self.local(job), "heuristic"
 
 
+def extract_profile(llm: LLM, cv: str) -> CvProfile:
+    system = (PROMPTS / "profile.txt").read_text(encoding="utf-8")
+    messages = [{"role": "user", "content": f"<cv>\n{cv}\n</cv>"}]
+    for _ in range(2):
+        try:
+            return parse_json(llm.chat(system, messages, CvProfile), CvProfile)
+        except ValueError as exc:  # pydantic's ValidationError is one too
+            log.info("Unusable profile answer: %s", type(exc).__name__)
+            messages = [{"role": "user", "content": f"<cv>\n{cv}\n</cv>\n\nReturn valid JSON only, in the exact shape."}]
+    raise LLMBadOutput("The model did not return a usable profile. Try again, or use a stronger model.")
+
+
 def draft_letter(settings: Settings, llm: LLM, job: Job, max_words: int = 120) -> str:
     cv_file = settings.home / "cv.md"
-    cv = cv_file.read_text(encoding="utf-8") if cv_file.exists() else profile_text(settings.config)
+    cv = cv_file.read_text(encoding="utf-8") if cv_file.exists() else profile_text(settings)
     system = (PROMPTS / "draft.txt").read_text(encoding="utf-8")
     system = system.replace("{{NAME}}", str(settings.config.profile.get("name", ""))).replace("{{CV}}", cv)
     messages = [{"role": "user", "content": job_text(job, settings.config.llm.max_description_chars)}]

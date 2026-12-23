@@ -152,6 +152,24 @@ def cmd_rescore(args, settings: Settings, db: Database) -> int:
     return 0
 
 
+def cmd_profile(args, settings: Settings, db: Database) -> int:
+    from . import profile as cv_profile
+
+    cv = cv_profile.read_cv(Path(args.cv))
+    backend = llm_module.make_llm(settings)
+    if backend is None:
+        raise llm_module.LLMUnavailable("Reading the CV needs Ollama or an Anthropic key")
+    result = llm_module.extract_profile(backend, cv)
+    removed = cv_profile.drop_invented_numbers(result, cv)
+    config = settings.config
+    path = cv_profile.save_profile(settings.home, result, config.preferences.model_dump(), config.target_roles.primary)
+    print(path.read_text(encoding="utf-8"))
+    for item in removed:
+        print(f"Left out, its number is not in the CV: {item}")
+    print(f"Saved to {path}. Check it, then run `jobradar rescore --all`.")
+    return 0
+
+
 def cmd_draft(args, settings: Settings, db: Database) -> int:
     row = db.find(args.id)
     backend = llm_module.make_llm(settings)
@@ -272,6 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
     rescore = command("rescore", cmd_rescore, "score again, by default the jobs the LLM missed")
     rescore.add_argument("ids", nargs="*")
     rescore.add_argument("--all", action="store_true", help="every open job, e.g. after changing the profile")
+    command("profile", cmd_profile, "read your CV once into profile.json").add_argument("cv", help=".pdf, .txt or .md")
     command("draft", cmd_draft, "write a short cover letter to drafts/").add_argument("id")
     command("prefill", cmd_prefill, "open a job form in your browser (off by default)").add_argument("id")
     command("serve", cmd_serve, "keep running on the schedule in config.yaml")

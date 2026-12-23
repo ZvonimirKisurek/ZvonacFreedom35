@@ -1,18 +1,19 @@
 # job-radar configuration. No secrets here: those go in .env.
 
+# Facts about you. After `jobradar profile your-cv.pdf` the extracted profile.json is used for
+# experience, skills and education, and this block stays the source for the rest.
 profile:
   name: "Zvonimir Kišurek"
-  location: "Croatia (EU)"
-  work_rights: "EU"
-  preferences:
-    remote: "EU/EEA preferred"
-    hybrid: "EU acceptable (e.g. Cracow, Madrid, Berlin, Amsterdam)"
-    relocation: "case-by-case"
+  base: "Croatia (EU)"
+  work_rights: "EU, no visa sponsorship needed for EU roles"
   languages:
     croatian: "native"
     english: "C2"
-    german: "listening C1, reading/writing B2, spoken B1"
-    spanish: "reading/writing B1, spoken A2"
+    german_listening: "C1"
+    german_written: "B2"
+    german_spoken: "B1"
+    spanish_written: "B1"
+    spanish_spoken: "A2"
   experience:
     - "Senior Project Manager, Google for Startups (Berlin/remote), current role"
     - "Founder/CEO, Verdia (Lipa behavioral-AI fintech app): 5,000+ downloads, 22% free-to-paid conversion, 82% D7 retention, Stripe/Mollie/Paddle integrations, Firebase to Supabase/PostgreSQL migration with zero downtime, EU GDPR hosting, encrypted financial records, Python data pipelines"
@@ -22,21 +23,45 @@ profile:
   education: "Master's in Project Management and IT; thesis on AI in modern organizations"
   skills: [SQL, Java, Kotlin, "C#", Swift, PHP, Python, Agile, Scrum, JIRA, risk management, stakeholder management, resource allocation, data analysis, CI/CD, APIs, Supabase, PostgreSQL, Firebase, AI tooling]
 
-min_salary_eur: 65000      # what you want; affects comp_fit
-salary_floor_eur: 50000    # jobs whose stated salary tops out below this are capped
+# Shown to the LLM. The code also uses max_office_days_per_month.
+preferences:
+  work_model:
+    remote: "strongly preferred, EU/EEA remote is ideal"
+    hybrid: "acceptable if office presence is occasional, up to about 2 times per month"
+    frequent_onsite: "weekly or daily is not acceptable unless the role is exceptional"
+    relocation: "possible case-by-case, not preferred"
+    max_office_days_per_month: 2
+  salary:
+    constraint: false
+    note: "informational only, never affects the score"
+  location:
+    allow_eu_remote: true
+    allow_eu_hybrid_occasional: true
+    allow_non_eu_onsite: false
 
 target_roles:
-  - "Technical Program Manager"
-  - "Senior Technical Project Manager"
-  - "Technical Product Owner"
-  - "Implementation Manager"
-  - "Implementation Consultant"
-  - "AI Program Manager"
-  - "Engineering Manager"
-  - "Chief of Staff - Technology"
-  - "Solutions Lead"
-  - "Forward Deployed Lead"
-  - "Delivery Lead"
+  primary:
+    - "Project Manager"
+    - "Senior Project Manager"
+    - "Technical Project Manager"
+    - "Program Manager"
+    - "Technical Program Manager"
+    - "Product Manager"
+    - "Technical Product Manager"
+    - "Product Owner"
+    - "Technical Product Owner"
+    - "Portfolio Manager"
+    - "Project Portfolio Manager"
+    - "PMO / Portfolio Management"
+    - "PMO Lead"
+  secondary:               # still good, the local scorer rates them a little lower
+    - "Delivery Manager"
+    - "Implementation Manager"
+    - "Solutions Delivery Lead"
+    - "Engineering Manager"
+    - "Chief of Staff - Technology"
+    - "Forward Deployed Lead"
+    - "Solutions Lead"
 
 location_preferences:
   timezone: "Europe/Zagreb"
@@ -46,15 +71,44 @@ thresholds:
   alert_score: 80
   digest_score: 60
 
-# Score ceilings. They are enforced in code after the LLM answers, so the model cannot ignore them.
-caps:
-  us_only: 20              # hard blocker, verdict is always "no"
-  industry: 35
-  onsite_outside_eu: 40
-  junior_or_low_pay: 40
-  payroll: 50
-  german_fluency: 55
-  top_consulting: 65
+# Score ceilings. The LLM sees them, and the code enforces them after it answers.
+# `rule` names the check in rules.py. An entry without a rule is only a hint for the LLM.
+blockers:
+  hard_cap: 20             # verdict is always "no"
+  hard:
+    - "US security clearance required"
+    - "US work authorization required with no visa sponsorship"
+    - "US-only remote with no EU eligibility"
+    - "Frequent on-site outside the EU with no remote/hybrid option"
+  soft:
+    - rule: german_fluency
+      match: "Fluent spoken German C1+ required"
+      cap: 55
+      label: "German spoken fluency required"
+    - rule: industry
+      match: "Construction / facilities / HVAC / electrical / mechanical / SCADA / rail hardware / manufacturing hardware / hospitality ERP / clinical trial RTSM"
+      cap: 35
+      label: "Hardware/construction/domain mismatch"
+    - rule: frequent_onsite
+      match: "Frequent on-site (weekly/daily), even in the EU"
+      cap: 55
+      label: "Frequent on-site"
+    - rule: outside_eu
+      match: "Tied to a location outside the EU, workplace not clearly on-site"
+      cap: 40
+      label: "Tied to a location outside the EU"
+    - rule: payroll
+      match: "Mandatory payroll/HR implementation domain experience"
+      cap: 50
+      label: "Payroll/HR domain mandatory"
+    - rule: top_consulting
+      match: "Top-tier consulting / PE / MBB required as a hard filter"
+      cap: 65
+      label: "Consulting/PE filter"
+    - rule: junior
+      match: "Pure junior/associate role with no senior scope"
+      cap: 45
+      label: "Junior scope"
 
 # Regular expressions, case-insensitive.
 negative_keywords:
@@ -79,6 +133,7 @@ negative_keywords:
     - '\bassociate\b(?!\s+(director|partner|vp|vice))'
   payroll:
     - '\bpayroll\b'
+    - '\b(HRIS|HCM|HR system)s?\b'
   top_consulting:
     - '\b(MBB|McKinsey|Bain|BCG)\b'
     - '\b(top|tier)[- ](tier|1|one) (management )?consult\w+'
@@ -132,7 +187,7 @@ llm:
   timeout_seconds: 180
   max_concurrency: 2       # hard limit is 2
   max_jobs_per_run: 40     # the rest wait for the next run
-  # Jobs with a lower title match (0-100) skip the LLM and keep the local score. So do jobs capped at 40 or less.
+  # Jobs with a lower title match (0-100) skip the LLM and keep the local score. So do jobs capped below digest_score.
   prefilter_role_fit: 40
   max_description_chars: 16000
   scoring_prompt_file: null   # path to your own prompt; default is src/jobradar/prompts/scoring.txt
@@ -147,6 +202,3 @@ http:
 schedule:
   run_every_minutes: 30
   digest_time: "08:00"
-
-# Rough rates, used only to compare stated salaries with your minimum.
-eur_rates: {EUR: 1.0, USD: 0.86, GBP: 1.15, CHF: 1.07, PLN: 0.235}

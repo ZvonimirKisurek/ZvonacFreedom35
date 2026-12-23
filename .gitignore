@@ -11,6 +11,8 @@ dist/
 data/
 logs/
 drafts/
-cv.md
+cv.*
+*.pdf
+profile.json
 inbox/*
 !inbox/.gitkeep

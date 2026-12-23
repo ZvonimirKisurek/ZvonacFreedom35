@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from .config import Config
+from .config import Config, Rule
 from .models import Job, Remote, Score, Verdict
 
 EU = re.compile(
@@ -56,12 +56,19 @@ US_ONLY = re.compile(
     r"(?i:authori[sz]ed to work in the (?:united states|u\.?s\.?a?\b))|"
     r"(?i:\b(?:u\.?s\.?|united states|american) citizen(?:s|ship)? (?:is |are )?(?:required|only))"
 )
-AMOUNT = r"(\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d+)?)\s?(k\b)?"
-SYMBOL = r"(€|EUR|\$|USD|£|GBP|CHF|PLN)"
-SALARY = re.compile(rf"(?:{SYMBOL}\s?{AMOUNT}(?:\s?(?:-|–|—|to|bis)\s?{SYMBOL}?\s?{AMOUNT})?)|"
-                    rf"(?:{AMOUNT}\s?(?:(?:-|–|—|to|bis)\s?{AMOUNT})?\s?{SYMBOL})", re.I)  # fmt: skip
-SALARY_WORDS = re.compile(r"salary|compensation|gehalt|base pay|pay range|annual|per (year|month)|/ ?(yr|year|month)|p\.a\.|brutto|gross|OTE", re.I)
-MONTHLY = re.compile(r"per month|/ ?month|monthly|pro monat|monatlich", re.I)
+NUMBER = r"(\d|one|two|three|four|five|ein\w*|zwei|drei|vier|fünf)"
+WEEKLY = re.compile(
+    rf"{NUMBER}(?:\s?(?:-|–|to|or|bis)\s?{NUMBER})?\+?\s?(?:x|times|days?|tage?n?)?\s?(?:a|per|each|every|/|pro|in der|die)\s?(?:week|woche)|"
+    rf"\b(?:once|twice) (?:a|per) week|\bweekly (?:in|on|at)\b|\b(?:mondays?|tuesdays?|wednesdays?|thursdays?)\b", re.I)  # fmt: skip
+MONTHLY = re.compile(rf"(?:{NUMBER}\s?(?:x|times|days?)?|\b(once|twice)) (?:a|per|each|every) month", re.I)
+OFFICE = re.compile(r"\boffices?\b|\bon-?site\b|\bin[- ]person\b|\bhybrid\b|\bhubs?\b|\bbüro\b|\bvor ort\b", re.I)
+SHARE = re.compile(r"\b(\d{2,3}) ?% (?:of (?:the|your) time )?(?:in|at|from|on)[- ](?:the |our )?(?:office|site)", re.I)
+OFFICE_FIRST = re.compile(
+    r"\boffice[- ](?:first|based|centric)\b|\bin[- ]office (?:first|culture|role|position|company)|\b(?:fully|100 ?%) (?:on-?site|in[- ]office)|"
+    r"\bon-?site (?:role|position|only)\b|\b(?:this|the) (?:role|position) is (?:based )?(?:on-?site|in[- ]office)|"
+    r"\b(?:do not|don't|not) offer remote|\bnot (?:a )?remote\b|\bno remote\b", re.I)  # fmt: skip
+VOLUNTARY = re.compile(r"optional|if you (like|want|prefer)|not (required|mandatory)|voluntar|remote[- ]first|you('re| are) welcome", re.I)
+COUNT = {"one": 1, "once": 1, "two": 2, "twice": 2, "three": 3, "four": 4, "five": 5, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5}
 GERMAN_WORDS = re.compile(r"\b(und|der|die|das|für|mit|wir|du|deine|ist|bei|eine|zu)\b", re.I)
 
 
@@ -86,43 +93,40 @@ def detect_remote(location: str, title: str = "", description: str = "") -> Remo
         return "remote"
     if re.search(r"\bon-?site\b", head, re.I):
         return "onsite"
-    if re.search(r"\b(fully|100 ?%|full) remote\b|\bremote[- ]first\b|\bwork from anywhere\b", description, re.I):
+    if re.search(r"\b(fully|100 ?%|full) remote\b|\bremote[- ]first\b|\bwork from anywhere\b|\bdistributed (?:company|by design|workforce)|\ball (?:of )?our roles are remote\b", description, re.I):
         return "remote"
     if re.search(r"\bhybrid (work|role|model|setup|position|schedule|office)", description, re.I):
         return "hybrid"
     return "unknown"
 
 
-def salary_eur(text: str, rates: dict[str, float]) -> int | None:
-    """Top of the stated yearly salary range in EUR, or None. Only reads lines about pay."""
-    best = None
-    codes = {"€": "EUR", "$": "USD", "£": "GBP"}
+def office_days_per_month(text: str) -> int | None:
+    """Stated office presence, or None when the posting does not say. Weekly counts as 4 or more."""
+    found = []
     for line in sentences(text):
-        for match in SALARY.finditer(line):
-            g = match.groups()
-            symbol = g[0] or g[10]
-            pairs = [(g[1], g[2]), (g[4], g[5])] if g[0] else [(g[6], g[7]), (g[8], g[9])]
-            is_range = all(number for number, _ in pairs)
-            around = line[max(0, match.start() - 60) : match.end() + 25]
-            if not is_range and not SALARY_WORDS.search(around):
-                continue
-            rate = rates.get(codes.get(symbol, symbol.upper()))
-            if rate is None:
-                continue
-            thousands = any(k for _, k in pairs)
-            for number, _ in pairs:
-                if not number:
-                    continue
-                if re.search(r"[.,\s]\d{3}\b", number):
-                    value = float(re.sub(r"\D", "", number))
-                else:
-                    value = float(number.replace(",", ".")) * (1000 if thousands else 1)
-                if MONTHLY.search(line[match.end() : match.end() + 25]) and 1000 <= value < 30000:
-                    value *= 12
-                euros = round(value * rate)
-                if 15_000 <= euros <= 1_000_000:  # less is a bonus, a budget or a stipend
-                    best = max(best or 0, euros)
-    return best
+        if VOLUNTARY.search(line):
+            continue
+        if OFFICE_FIRST.search(line):
+            found.append(20)
+        if not OFFICE.search(line):
+            continue
+        if share := SHARE.search(line):
+            found.append(round(int(share[1]) / 5))
+        if weekly := WEEKLY.search(line):
+            word = (weekly[1] or "one").lower()
+            found.append(4 * (int(word) if word.isdigit() else COUNT.get(word, 1)))
+        elif monthly := MONTHLY.search(line):
+            word = (monthly[1] or monthly[2]).lower()
+            found.append(int(word) if word.isdigit() else COUNT.get(word, 1))
+    return max(found) if found else None
+
+
+def workplace(job: Job) -> tuple[Remote, int | None]:
+    """Work model, and stated office days per month if there are any."""
+    remote = job.remote if job.remote != "unknown" else detect_remote(job.location, job.title, job.description)
+    if remote == "remote":
+        return remote, 0
+    return remote, 20 if remote == "onsite" else office_days_per_month(job.description)
 
 
 def requires_german(text: str) -> bool:
@@ -154,45 +158,54 @@ def _hits(patterns: list[str], text: str) -> list[str]:
 
 
 def find_caps(job: Job, config: Config) -> list[Cap]:
-    caps, words, limits = [], config.negative_keywords, config.caps
+    caps: list[Cap] = []
+    words, blockers = config.negative_keywords, config.blockers
     text, where = f"{job.title}\n{job.description}", region(job.location)
-    remote = job.remote if job.remote != "unknown" else detect_remote(job.location, job.title, job.description)
+    remote, office_days = workplace(job)
+    # One day above the limit is still "roughly" the limit.
+    frequent = office_days is not None and office_days > config.preferences.work_model.max_office_days_per_month + 1
+
+    def hard(label: str) -> None:
+        caps.append(Cap(blockers.hard_cap, label, hard=True))
+
+    def soft(rule: Rule, detail: str = "") -> None:
+        if blocker := blockers.rule(rule):
+            caps.append(Cap(blocker.cap, blocker.label + (f": {detail}" if detail else "")))
 
     if _hits(words.us_clearance, text):
-        caps.append(Cap(limits.us_only, "Security clearance required", hard=True))
+        hard("Security clearance required")
     if where != "eu" and US_ONLY.search(job.description):
-        caps.append(Cap(limits.us_only, "US work authorization or residence required", hard=True))
+        hard("US work authorization or residence required")
     elif where == "us" and remote == "remote":
-        caps.append(Cap(limits.us_only, "US-only remote", hard=True))
-    elif where in ("us", "other") and remote != "remote":
-        caps.append(Cap(limits.onsite_outside_eu, "On-site outside the EU, no remote option"))
-    elif where == "other":
-        caps.append(Cap(limits.onsite_outside_eu, "Remote, but tied to a location outside the EU"))
+        hard("US-only remote")
+    elif where in ("us", "other"):
+        if frequent:
+            hard("Frequent on-site outside the EU")
+        else:
+            soft("outside_eu")
+    elif frequent:
+        soft("frequent_onsite")
 
     title_hit = _hits(words.industry, job.title)
     body_hits = _hits(words.industry, job.description)
     if title_hit or len(body_hits) >= 2:
-        caps.append(Cap(limits.industry, f"Excluded industry: {(title_hit or body_hits)[0].lower()}"))
+        soft("industry", (title_hit or body_hits)[0].lower())
     if requires_german(text):
-        caps.append(Cap(limits.german_fluency, "German spoken fluency required"))
+        soft("german_fluency")
 
     lines = sentences(job.description)
     if _hits(words.payroll, job.title) or any(
         _hits(words.payroll, s) and re.search(r"experience|implementation", s, re.I) and REQUIRED.search(s)
         and not OPTIONAL.search(s) for s in lines
     ):  # fmt: skip
-        caps.append(Cap(limits.payroll, "Payroll domain experience required"))
+        soft("payroll")
     if _hits(words.junior_title, job.title):
-        caps.append(Cap(limits.junior_or_low_pay, "Junior or associate level"))
-    salary = salary_eur(job.description, config.eur_rates)
-    if salary and salary < config.salary_floor_eur:
-        caps.append(Cap(limits.junior_or_low_pay, f"Stated salary tops out near €{salary:,}"))
-    operator = re.search(r"\boperators?\b|startup experience|start-up experience", text, re.I)
-    if not operator and any(
+        soft("junior")
+    if any(
         _hits(words.top_consulting, s) and not OPTIONAL.search(s) and not re.search(r"\bor\b.{3,}", s, re.I)
         for s in lines
     ):
-        caps.append(Cap(limits.top_consulting, "Top-tier consulting or PE background required"))
+        soft("top_consulting")
     return caps
 
 

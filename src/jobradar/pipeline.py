@@ -108,7 +108,7 @@ class Pipeline:
             # Most jobs on a company board are far from any target role, or capped so low that no answer
             # could bring them into the digest. Do not spend LLM time on them.
             job, fit = to_job(row), role_fit(row["title"] or "", targets)
-            hopeless = any(cap.limit <= 40 for cap in find_caps(job, self.settings.config))
+            hopeless = any(cap.limit < self.settings.config.thresholds.digest_score for cap in find_caps(job, self.settings.config))
             if row["source"] != "manual" and (hopeless or fit < config.prefilter_role_fit):
                 self.db.save_score(row["id"], self.scorer.local(job), "prefilter")
                 report.scored["prefilter"] += 1

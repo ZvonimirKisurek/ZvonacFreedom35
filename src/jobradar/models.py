@@ -112,7 +112,7 @@ class Score(BaseModel):
     seniority_fit: int = Field(ge=0, le=100)
     location_fit: int = Field(ge=0, le=100)
     language_fit: int = Field(ge=0, le=100)
-    comp_fit: int = Field(ge=0, le=100)
+    work_model_fit: int = Field(ge=0, le=100)
     blockers: list[str]
     highlights: list[str]
     suggested_angle: str
