@@ -106,11 +106,12 @@ def parse_alert(html: str, text: str = "") -> list[Job]:
     return jobs
 
 
-def parse_message(raw: bytes, senders: list[str], subjects: list[str]) -> list[Job]:
+def parse_message(raw: bytes, senders: list[str] | None, subjects: list[str]) -> list[Job]:
+    """senders=None accepts any sender, for emails you saved or forwarded yourself."""
     message: EmailMessage = email.message_from_bytes(raw, policy=policy.default)
     sender = parseaddr(str(message.get("From", "")))[1].lower()
     subject = str(message.get("Subject", ""))
-    if sender not in {s.lower() for s in senders}:
+    if senders is not None and sender not in {s.lower() for s in senders}:
         return []
     if subjects and not any(s.lower() in subject.lower() for s in subjects):
         return []
@@ -119,6 +120,11 @@ def parse_message(raw: bytes, senders: list[str], subjects: list[str]) -> list[J
         part = message.get_body(preferencelist=(kind,))
         bodies[kind] = part.get_content() if part else ""
     jobs = parse_alert(bodies["html"], bodies["plain"])
+    if not jobs and senders is None:  # forwarded as an attachment
+        for part in message.walk():
+            if part.get_content_type() == "message/rfc822":
+                jobs += parse_message(part.get_payload(0).as_bytes(), None, subjects)
+        return jobs
     try:
         posted = parsedate_to_datetime(str(message["Date"])).isoformat()
     except (TypeError, ValueError):

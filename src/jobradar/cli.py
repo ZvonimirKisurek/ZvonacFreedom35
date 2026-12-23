@@ -138,16 +138,53 @@ def cmd_digest(args, settings: Settings, db: Database) -> int:
     return 0
 
 
+def cmd_test_alert(args, settings: Settings, db: Database) -> int:
+    """One message through the real channel, without touching any stored job."""
+    channel = Pipeline(settings, db, sources=[]).notifier.send(
+        "job-radar test", "<b>job-radar test alert</b>\nAlerts work. Nothing to do."
+    )
+    print(f"Test alert sent by {channel}.")
+    return 0
+
+
+def cmd_parse_email(args, settings: Settings, db: Database) -> int:
+    """Shows what the parser reads from a saved alert email. Stores nothing."""
+    from .sources.imap_alerts import parse_message
+
+    jobs = parse_message(Path(args.file).read_bytes(), None, [])
+    for job in jobs:
+        print(f"{job.title or '(no title)'} | {job.company or '(no company)'} | {job.location or '(no location)'}\n  {job.url}")
+    print(f"\n{len(jobs)} jobs found. Nothing was stored.")
+    return 0 if jobs else 1
+
+
+def print_comparison(before: list, settings: Settings, db: Database) -> None:
+    scorer = llm_module.Scorer(settings, None)
+    print("local  before  now  verdict     scored by  job")
+    for old in before:
+        row = db.find(old["id"])
+        now = "--" if row["score"] is None else row["score"]
+        print(f"{scorer.local(to_job(row)).overall_score:>5}  {old['score'] if old['score'] is not None else '--':>6}  {now:>3}  "
+              f"{row['verdict'] or '':<10}  {row['scored_by'] or '':<9}  {row['title']} | {row['company']}")  # fmt: skip
+        for blocker in json.loads(row["blockers_json"] or "[]")[:2]:
+            print(f"{'':>19}- {blocker}")
+
+
 def cmd_rescore(args, settings: Settings, db: Database) -> int:
     if args.ids:
         ids = [db.find(ref)["id"] for ref in args.ids]
+    elif args.min_score is not None:
+        ids = [r["id"] for r in db.list_jobs(args.min_score, None, -1) if r["status"] in ("new", "shortlisted")][: args.limit]
     else:
         scorers = {"heuristic"} | ({"prefilter", "ollama", "anthropic"} if args.all else set())
         ids = [r["id"] for r in db.list_jobs(None, None, -1) if r["scored_by"] in scorers and r["status"] in ("new", "shortlisted")]
     with run_lock(settings.home):
+        before = [db.find(job_id) for job_id in ids]
         db.clear_scores(ids)
         report = Report()
-        Pipeline(settings, db, sources=[]).score_pending(report)
+        Pipeline(settings, db, sources=[]).score_pending(report, only=ids)
+    if args.ids or args.min_score is not None:
+        print_comparison(before, settings, db)
     print_report(report)
     return 0
 
@@ -289,12 +326,16 @@ def build_parser() -> argparse.ArgumentParser:
     digest.add_argument("--dry-run", action="store_true", help="print only")
     rescore = command("rescore", cmd_rescore, "score again, by default the jobs the LLM missed")
     rescore.add_argument("ids", nargs="*")
+    rescore.add_argument("--min-score", type=int, help="only jobs at or above this score, and compare before and after")
+    rescore.add_argument("--limit", type=int, default=35, help="with --min-score, at most this many (default 35)")
     rescore.add_argument("--all", action="store_true", help="every open job, e.g. after changing the profile")
     command("profile", cmd_profile, "read your CV once into profile.json").add_argument("cv", help=".pdf, .txt or .md")
     command("draft", cmd_draft, "write a short cover letter to drafts/").add_argument("id")
     command("prefill", cmd_prefill, "open a job form in your browser (off by default)").add_argument("id")
     command("serve", cmd_serve, "keep running on the schedule in config.yaml")
     command("doctor", cmd_doctor, "show what is set up and test the LLM")
+    command("test-alert", cmd_test_alert, "send one test message")
+    command("parse-email", cmd_parse_email, "show what is read from a saved alert email").add_argument("file", help=".eml file")
     command("telegram-chat-id", cmd_chat_id, "find your Telegram chat id")
     return parser
 

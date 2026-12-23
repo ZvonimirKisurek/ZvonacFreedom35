@@ -71,6 +71,17 @@ Paste the description here...
 
 A file with several links, one per line, adds each of them. `.url` shortcuts work too.
 
+## Check that it works
+
+```bash
+jobradar test-alert                    # one Telegram or email message
+jobradar parse-email alert.eml         # what the parser reads from a saved LinkedIn alert, stores nothing
+jobradar rescore --min-score 80        # score the top 35 again and compare local, before and now
+```
+
+To save an alert in Gmail: open it, choose the three dots, then "Download message". A saved `.eml` in `inbox/` is also
+picked up by `run-once`.
+
 ## Add companies
 
 Open the company's careers page, click a job and look at the address. The slug is the part after the host:

@@ -77,6 +77,20 @@ def test_imap_is_read_only_and_reads_each_mail_once(settings, db):
     assert all("PEEK" in args[1] for command, args in log if command == "FETCH")
 
 
+def test_saved_and_forwarded_alert_emails(tmp_path):
+    forwarded = EmailMessage()
+    forwarded["From"], forwarded["Subject"] = "me@example.com", "Fwd: 3 new jobs"
+    forwarded.set_content("see attached")
+    import email
+    from email import policy
+
+    forwarded.add_attachment(email.message_from_bytes(alert(), policy=policy.default))
+    (tmp_path / "a.eml").write_bytes(alert("me@example.com"))
+    (tmp_path / "b.eml").write_bytes(forwarded.as_bytes())
+    jobs = InboxSource(tmp_path).fetch()
+    assert len(jobs) == 6 and len({j.url for j in jobs}) == 3
+
+
 def test_inbox(tmp_path):
     (tmp_path / "a.url").write_text("[InternetShortcut]\nURL=https://acme.com/jobs/1\n")
     (tmp_path / "b.txt").write_text("https://acme.com/jobs/2\nhttps://acme.com/jobs/3\n")

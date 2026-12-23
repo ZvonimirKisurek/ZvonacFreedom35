@@ -167,6 +167,24 @@ def test_cli_review_flow(settings, monkeypatch, capsys):
     assert cli.main(["prefill", job_id]) == 1 and "Off by default" in capsys.readouterr().err
 
 
+def test_cli_checks(settings, db, monkeypatch, capsys, telegram, make_job, tmp_path):
+    from jobradar.db import Database
+    from tests.test_sources import alert
+
+    monkeypatch.setattr(cli.Settings, "load", lambda: settings)
+    monkeypatch.setattr("jobradar.pipeline.Notifier", lambda s: telegram[0])
+    assert cli.main(["test-alert"]) == 0 and len(telegram[1]) == 1
+    (tmp_path / "a.eml").write_bytes(alert())
+    assert cli.main(["parse-email", str(tmp_path / "a.eml")]) == 0 and "3 jobs found" in capsys.readouterr().out
+    file_db = Database(settings.db_path)
+    pipeline(settings, file_db, telegram[0], make_job(), make_job(url="https://acme.com/9", title="Accountant")).run_once()
+    file_db.close()
+    monkeypatch.setattr("jobradar.pipeline.make_llm", lambda s: FakeLLM(json.dumps(GOOD | {"overall_score": 72})))
+    assert cli.main(["rescore", "--min-score", "80"]) == 0
+    out = capsys.readouterr().out
+    assert " 72  yes" in out and "Accountant" not in out
+
+
 def test_digest_schedule():
     at = lambda h, m: datetime(2026, 12, 23, h, m)  # noqa: E731
     assert not cli.digest_due(at(7, 59), "08:00", None)

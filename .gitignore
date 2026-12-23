@@ -13,6 +13,7 @@ logs/
 drafts/
 cv.*
 *.pdf
+*.eml
 profile.json
 inbox/*
 !inbox/.gitkeep
