@@ -16,7 +16,7 @@ from . import llm as llm_module
 from .config import Settings, redact
 from .db import Database
 from .models import STATUSES, Job, canonical_url
-from .notify import LABELS, NotifyError, plain, short_location
+from .notify import LABELS, NotifyError, chance_text, plain, short_location
 from .pipeline import Pipeline, Report, to_job
 from .rules import detect_remote
 
@@ -87,12 +87,13 @@ def cmd_add(args, settings: Settings, db: Database) -> int:
 
 
 def cmd_list(args, settings: Settings, db: Database) -> int:
-    rows = db.list_jobs(args.min_score, args.status, args.limit)
+    rows = db.list_jobs(args.min_score, args.status, args.limit, args.min_chance)
     if not rows:
         print("No jobs match.")
     for row in rows:
         score = "--" if row["score"] is None else row["score"]
-        print(f"{row['id'][:8]}  {score:>3}  {row['verdict'] or 'unscored':<10}  {row['status']:<11}  "
+        chance = "" if row["interview_chance"] is None else f"{row['interview_chance']}%"
+        print(f"{row['id'][:8]}  {score:>3}  {chance:>4}  {row['verdict'] or 'unscored':<10}  {row['status']:<11}  "
               f"{row['title'] or 'Untitled'} | {row['company'] or '?'} | {short_location(row['location'])}")  # fmt: skip
     return 0
 
@@ -107,6 +108,7 @@ def show(row, full: bool = False) -> None:
     else:
         print(f"\nScore {row['score']} ({LABELS[row['verdict']]}), scored by {row['scored_by']}")
         details = json.loads(row["details_json"])
+        print(f"Interview chance: {chance_text(row['interview_chance'])}. {details.get('interview_reason', '')}".rstrip())
         print("  " + ", ".join(f"{k[:-4]} {v}" for k, v in details.items() if k.endswith("_fit")))
         for label, items in (("Blockers", details["blockers"]), ("Highlights", details["highlights"]),
                              ("For the letter", details["tailored_summary"])):  # fmt: skip
@@ -160,11 +162,12 @@ def cmd_parse_email(args, settings: Settings, db: Database) -> int:
 
 def print_comparison(before: list, settings: Settings, db: Database) -> None:
     scorer = llm_module.Scorer(settings, None)
-    print("local  before  now  verdict     scored by  job")
+    print("local  before  now  chance  verdict     scored by  job")
     for old in before:
         row = db.find(old["id"])
         now = "--" if row["score"] is None else row["score"]
         print(f"{scorer.local(to_job(row)).overall_score:>5}  {old['score'] if old['score'] is not None else '--':>6}  {now:>3}  "
+              f"{'--' if row['interview_chance'] is None else str(row['interview_chance']) + '%':>6}  "
               f"{row['verdict'] or '':<10}  {row['scored_by'] or '':<9}  {row['title']} | {row['company']}")  # fmt: skip
         for blocker in json.loads(row["blockers_json"] or "[]")[:2]:
             print(f"{'':>19}- {blocker}")
@@ -315,6 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--text-file", help="file with the job description, or - to paste it")
     listing = command("list", cmd_list, "list jobs, best first")
     listing.add_argument("--min-score", type=int)
+    listing.add_argument("--min-chance", type=int, help="only jobs with at least this estimated interview chance, in percent")
     listing.add_argument("--status", choices=STATUSES)
     listing.add_argument("--limit", type=int, default=50)
     command("show", cmd_show, "show one job in full").add_argument("id")

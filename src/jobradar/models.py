@@ -113,6 +113,8 @@ class Score(BaseModel):
     location_fit: int = Field(ge=0, le=100)
     language_fit: int = Field(ge=0, le=100)
     work_model_fit: int = Field(ge=0, le=100)
+    interview_chance: int | None = Field(ge=0, le=100)  # None: not estimated
+    interview_reason: str
     blockers: list[str]
     highlights: list[str]
     suggested_angle: str

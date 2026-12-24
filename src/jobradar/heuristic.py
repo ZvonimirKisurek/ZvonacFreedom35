@@ -113,5 +113,6 @@ def heuristic_score(job: Job, config: Config) -> Score:
     return Score(
         overall_score=total, verdict=verdict_for(total), role_fit=role, domain_fit=domain, tech_fit=tech,
         seniority_fit=seniority, location_fit=place, language_fit=language, work_model_fit=model, blockers=blockers,
+        interview_chance=None, interview_reason="",
         highlights=highlights, suggested_angle="", tailored_summary=[], apply_url=job.url,
     )  # fmt: skip

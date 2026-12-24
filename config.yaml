@@ -70,6 +70,7 @@ location_preferences:
 thresholds:
   alert_score: 80
   digest_score: 60
+  min_interview_chance: 35   # percent; jobs the LLM rates lower are left out of alerts and the digest
 
 # Score ceilings. The LLM sees them, and the code enforces them after it answers.
 # `rule` names the check in rules.py. Without it, the check is recognized from the text of `match`, and an

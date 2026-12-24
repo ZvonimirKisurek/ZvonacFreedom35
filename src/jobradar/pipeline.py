@@ -134,7 +134,7 @@ class Pipeline:
 
     def send_alerts(self, report: Report) -> None:
         config = self.settings.config
-        rows = self.db.pending_alerts(config.thresholds.alert_score)
+        rows = self.db.pending_alerts(config.thresholds.alert_score, config.thresholds.min_interview_chance)
         if rows and not self.notifier.ready:
             report.unsent = len(rows)
             return
@@ -157,7 +157,8 @@ class Pipeline:
 
     def digest(self, include_sent: bool = False, send: bool = True) -> tuple[str, str | None]:
         """Returns the text and the channel it went to, None if it was not sent."""
-        rows = self.db.digest_jobs(self.settings.config.thresholds.digest_score, include_sent)
+        limits = self.settings.config.thresholds
+        rows = self.db.digest_jobs(limits.digest_score, include_sent, limits.min_interview_chance)
         text = digest_text(rows)
         if not (send and rows and self.notifier.ready):
             return text, None

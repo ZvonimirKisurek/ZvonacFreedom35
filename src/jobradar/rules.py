@@ -225,8 +225,12 @@ def apply_caps(score: Score, job: Job, config: Config) -> Score:
         verdict = "no"
     if verdict == "no":  # a "no" from the scorer must not sit in the digest with a high number
         total = min(total, 44)
+    chance = score.interview_chance
+    if chance is not None:  # a capped job cannot be a likely interview
+        chance = min([chance, *(cap.limit for cap in caps)])
     known = " ".join(score.blockers).lower()
     added = [cap.blocker for cap in caps if cap.blocker.lower() not in known]
     return score.model_copy(update={
         "overall_score": total, "verdict": verdict, "blockers": added + score.blockers, "apply_url": job.url,
+        "interview_chance": chance,
     })  # fmt: skip

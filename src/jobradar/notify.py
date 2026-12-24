@@ -25,6 +25,10 @@ def _reason(job: sqlite3.Row) -> list[str]:
     return json.loads(job["highlights_json"] or "[]")[:2]
 
 
+def chance_text(chance: int | None) -> str:
+    return "not estimated" if chance is None else f"about {chance}%"
+
+
 def short_location(location: str | None) -> str:
     """Some boards list 25 countries."""
     places = [p.strip() for p in (location or "location not stated").split(";")]
@@ -36,7 +40,7 @@ def alert_text(job: sqlite3.Row) -> str:
     lines = [
         f"<b>{e(job['title'] or 'Untitled job')}</b>",
         f"{e(job['company'] or 'Unknown company')} · {e(short_location(job['location']))} ({job['remote']})",
-        f"Score {job['score']} · {LABELS[job['verdict']]}",
+        f"Score {job['score']} · {LABELS[job['verdict']]} · Interview chance {chance_text(job['interview_chance'])}",
         *(f"• {e(line)}" for line in _reason(job)),
         e(job["url"]),
         f"<code>jobradar show {job['id'][:8]}</code>",
@@ -66,6 +70,7 @@ def digest_text(rows: list[sqlite3.Row]) -> str:
             extra = f" (+{more[job['id']]} more locations)" if more[job["id"]] else ""
             blocks.append("\n".join(filter(None, [
                 f"{job['score']} · {e(job['title'] or 'Untitled job')} · {e(job['company'] or '?')} · {e(short_location(job['location']))}{extra}",
+                f"Interview chance {chance_text(job['interview_chance'])}",
                 e(reason[0]) if reason else "",
                 f"{e(job['url'])} [{job['id'][:8]}]",
             ])))  # fmt: skip

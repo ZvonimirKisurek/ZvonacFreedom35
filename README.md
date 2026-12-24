@@ -35,7 +35,7 @@ Edit your languages, preferences, target roles, score caps and companies in `con
 
 ```bash
 jobradar run-once                     # check all sources, score, send alerts
-jobradar list --min-score 60
+jobradar list --min-score 60          # add --min-chance 35 for jobs worth applying to
 jobradar show 7d9be58b                # the first characters of the id are enough
 jobradar mark 7d9be58b shortlisted    # or skipped, applied, new
 jobradar digest                       # send and print. --dry-run only prints, --all repeats old jobs
@@ -108,6 +108,15 @@ Open the company's careers page, click a job and look at the address. The slug i
 
 Problems are in `logs/jobradar.log`, and per source in the `runs` table of `data/jobradar.db`.
 
+## Applying
+
+job-radar never applies for you. For each job that passes your cutoff:
+
+1. `jobradar show <id>` for the link, the gaps and the suggested angle.
+2. `jobradar draft <id>` for a cover letter. Edit it.
+3. Open the link and submit the company's form yourself. LinkedIn jobs: apply on LinkedIn or, if linked, on the company site.
+4. `jobradar mark <id> applied`, or `skipped`.
+
 ## How scoring works
 
 1. Jobs whose title is far from your target roles, or that hit a cap below your digest score, get a local score and skip the LLM.
@@ -119,6 +128,10 @@ Problems are in `logs/jobradar.log`, and per source in the `runs` table of `data
 **Office days:** remote is best, and up to about 2 office days a month is fine (`max_office_days_per_month`). Weekly presence is
 capped at 55 in the EU and is a hard blocker outside it. When a posting does not say how often, the local scorer answers
 "maybe" with 69 at most, and the job shows up in the digest with that note.
+
+**Interview chance** is the LLM's estimate, in percent, that a cold application gets a first interview. Jobs under
+`thresholds.min_interview_chance` (35) are left out of alerts and the digest, and stay visible in `jobradar list`. It is a
+judgment, not a statistic. The local scorer cannot estimate it, so without an LLM jobs show "not estimated" and are not cut.
 
 **Salary** never affects the score.
 

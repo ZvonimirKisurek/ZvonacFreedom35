@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   canonical_url TEXT NOT NULL UNIQUE,
   fingerprint TEXT NULL,
   suggested_angle TEXT NULL,
+  interview_chance INTEGER NULL,
   details_json TEXT NULL,
   scored_by TEXT NULL,
   scored_at TEXT NULL,
@@ -43,6 +44,9 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(jobs)")}
+        if "interview_chance" not in columns:  # database from before this column existed
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN interview_chance INTEGER NULL")
 
     def close(self) -> None:
         self.conn.close()
@@ -96,7 +100,8 @@ class Database:
             "score": score.overall_score, "verdict": score.verdict,
             "blockers_json": json.dumps(score.blockers, ensure_ascii=False),
             "highlights_json": json.dumps(score.highlights, ensure_ascii=False),
-            "suggested_angle": score.suggested_angle, "details_json": score.model_dump_json(),
+            "suggested_angle": score.suggested_angle, "interview_chance": score.interview_chance,
+            "details_json": score.model_dump_json(),
             "scored_by": scored_by, "scored_at": now_iso(),
         })  # fmt: skip
 
@@ -109,12 +114,13 @@ class Database:
             "SELECT * FROM jobs WHERE score IS NULL AND status IN ('new','shortlisted') ORDER BY fetched_at"
         ).fetchall()
 
-    def pending_alerts(self, minimum: int) -> list[sqlite3.Row]:
+    def pending_alerts(self, minimum: int, min_chance: int = 0) -> list[sqlite3.Row]:
         """Unsent alerts from the last week, so a failed send is retried but old jobs stay quiet."""
         return self.conn.execute(
             "SELECT * FROM jobs WHERE score >= ? AND verdict != 'no' AND status = 'new' AND notified_at IS NULL"
+            " AND (interview_chance IS NULL OR interview_chance >= ?)"
             " AND datetime(fetched_at) > datetime('now', '-7 days') ORDER BY score DESC",
-            (minimum,),
+            (minimum, min_chance),
         ).fetchall()
 
     def alerted_twin(self, row: sqlite3.Row) -> bool:
@@ -125,12 +131,13 @@ class Database:
             (row["id"], row["company"], row["title"]),
         ).fetchone() is not None  # fmt: skip
 
-    def digest_jobs(self, minimum: int, include_sent: bool = False) -> list[sqlite3.Row]:
+    def digest_jobs(self, minimum: int, include_sent: bool = False, min_chance: int = 0) -> list[sqlite3.Row]:
         unsent = "" if include_sent else " AND digested_at IS NULL"
         return self.conn.execute(
             f"SELECT * FROM jobs WHERE score >= ? AND status IN ('new','shortlisted'){unsent}"
+            " AND (interview_chance IS NULL OR interview_chance >= ?)"
             " ORDER BY score DESC",
-            (minimum,),
+            (minimum, min_chance),
         ).fetchall()
 
     def stamp(self, column: Literal["notified_at", "digested_at"], job_ids: list[str]) -> None:
@@ -142,10 +149,12 @@ class Database:
             raise ValueError(f"Unknown status {status!r}")
         self._update(job_id, {"status": status})
 
-    def list_jobs(self, min_score: int | None, status: str | None, limit: int) -> list[sqlite3.Row]:
+    def list_jobs(self, min_score: int | None, status: str | None, limit: int, min_chance: int | None = None) -> list[sqlite3.Row]:
         query, args = "SELECT * FROM jobs WHERE 1=1", []
         if min_score is not None:
             query, args = query + " AND score >= ?", [*args, min_score]
+        if min_chance is not None:
+            query, args = query + " AND interview_chance >= ?", [*args, min_chance]
         if status:
             query, args = query + " AND status = ?", [*args, status]
         return self.conn.execute(f"{query} ORDER BY score DESC, fetched_at DESC LIMIT ?", (*args, limit)).fetchall()

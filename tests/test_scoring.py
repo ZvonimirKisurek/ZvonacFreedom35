@@ -9,7 +9,8 @@ from jobradar.rules import find_caps, office_days_per_month, region, requires_ge
 
 GOOD = {
     "overall_score": 91, "verdict": "strong_yes", "role_fit": 95, "domain_fit": 90, "tech_fit": 85, "seniority_fit": 90,
-    "location_fit": 100, "language_fit": 100, "work_model_fit": 80, "blockers": [], "highlights": ["Fintech", "Remote EU"],
+    "location_fit": 100, "language_fit": 100, "work_model_fit": 80,
+    "interview_chance": 40, "interview_reason": "Fintech founder.", "blockers": [], "highlights": ["Fintech", "Remote EU"],
     "suggested_angle": "Lead with Lipa.", "tailored_summary": ["a", "b", "c"], "apply_url": "https://evil.example/phish",
 }  # fmt: skip
 
@@ -43,6 +44,7 @@ def test_parse_accepts_plain_and_wrapped_json():
     json.dumps(GOOD | {"overall_score": "high"}),
     json.dumps(GOOD | {"verdict": "strong_yes | yes | maybe | no"}),
     json.dumps(GOOD | {"blockers": "none"}),
+    json.dumps(GOOD | {"interview_chance": 101}),
     json.dumps({k: v for k, v in GOOD.items() if k != "role_fit"}),
 ])  # fmt: skip
 def test_parse_rejects_malformed(bad):

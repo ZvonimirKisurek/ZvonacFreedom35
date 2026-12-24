@@ -19,6 +19,7 @@ class Strict(BaseModel):
 class Thresholds(Strict):
     alert_score: int = 80
     digest_score: int = 60
+    min_interview_chance: int = Field(default=35, ge=0, le=100)
 
 
 Rule = Literal[

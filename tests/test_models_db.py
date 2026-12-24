@@ -1,5 +1,6 @@
 import pytest
 
+from jobradar.db import Database
 from jobradar.models import canonical_url, fingerprint
 from tests.conftest import JD
 
@@ -73,3 +74,13 @@ def test_find_by_prefix_and_status_check(db, make_job):
         db.find("%")
     with pytest.raises(ValueError):
         db.set_status(job_id, "hired")
+
+
+def test_old_database_gets_the_interview_column(tmp_path, make_job):
+    path = tmp_path / "old.db"
+    old = Database(path)
+    old.upsert(make_job())
+    old.conn.execute("ALTER TABLE jobs DROP COLUMN interview_chance")
+    old.conn.commit()
+    old.close()
+    assert Database(path).list_jobs(None, None, 9)[0]["interview_chance"] is None

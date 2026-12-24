@@ -182,7 +182,7 @@ def test_cli_checks(settings, db, monkeypatch, capsys, telegram, make_job, tmp_p
     monkeypatch.setattr("jobradar.pipeline.make_llm", lambda s: FakeLLM(json.dumps(GOOD | {"overall_score": 72})))
     assert cli.main(["rescore", "--min-score", "80"]) == 0
     out = capsys.readouterr().out
-    assert " 72  yes" in out and "Accountant" not in out
+    assert " 72     40%  yes" in out and "Accountant" not in out
 
 
 def test_digest_schedule():
@@ -201,3 +201,15 @@ def test_no_login_or_submit_automation():
             assert not calls & {"click", "dblclick", "press", "tap", "submit", "dispatch_event", "check"}, path
         assert "linkedin.com/login" not in text and "LINKEDIN_PASSWORD" not in text
     assert now_iso()
+
+
+@pytest.mark.parametrize("chance, alerts, note", [(34, 0, ""), (35, 1, "about 35%"), (None, 1, "not estimated")])
+def test_interview_cutoff(settings, db, telegram, make_job, chance, alerts, note):
+    notifier, sent, _ = telegram
+    llm = FakeLLM(json.dumps(GOOD | {"interview_chance": chance}))
+    pipe = pipeline(settings, db, notifier, make_job(), llm=llm)
+    assert pipe.run_once().alerts == alerts
+    assert all(note in text for text in sent)
+    assert ("nothing new" in pipe.digest(send=False)[0]) == (alerts == 0)
+    assert len(db.list_jobs(80, None, 9)) == 1  # still listed
+    assert len(db.list_jobs(80, None, 9, min_chance=35)) == (chance == 35)
